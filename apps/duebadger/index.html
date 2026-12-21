@@ -35,6 +35,11 @@
   <main id="main" class="wrap">
     <h1 class="sr-only">DueBadger — track unpaid invoices and copy your next reminder</h1>
 
+    <section id="print-header" class="print-only" aria-hidden="true">
+      <h1>DueBadger — invoice summary</h1>
+      <p id="print-date"></p>
+    </section>
+
     <div id="recovery-banner" class="banner" role="status" hidden>
       <span>Some saved data couldn't be read. We kept the invoices that were valid — import a backup if anything is missing.</span>
       <button type="button" class="btn btn-ghost btn-sm" id="dismiss-recovery">Dismiss</button>
@@ -80,17 +85,12 @@
         <p class="noscript">DueBadger needs JavaScript to run. It works fully offline once loaded — nothing is sent to a server.</p>
       </noscript>
     </section>
-
-    <section id="print-header" class="print-only" aria-hidden="true">
-      <h1>DueBadger — invoice summary</h1>
-      <p id="print-date"></p>
-    </section>
   </main>
 
   <footer class="footer">
     <div class="footer-inner">
       <p><strong>Private by design.</strong> Everything you enter stays in this browser. No account, no cloud, no trackers.</p>
-      <p class="footer-fine">DueBadger drafts reminders you copy or open yourself — it never sends messages automatically and doesn't give legal or financial advice. Browsers can clear site data: export a backup now and then. <span class="version">v0.1.0</span></p>
+      <p class="footer-fine">DueBadger drafts reminders you copy or open yourself — it never sends messages automatically and doesn't give legal or financial advice. Browsers can clear site data: export a backup now and then. <span class="version">v0.1.1</span></p>
     </div>
   </footer>
 
@@ -209,7 +209,7 @@
     <div class="dialog-body">
       <div class="privacy-card">
         <h3>Lives only in this browser</h3>
-        <p>No account, no cloud, no trackers. That also means clearing site data or using a different browser/device won't have your invoices. Export a backup regularly.</p>
+        <p>No account, no cloud, no trackers. That also means clearing site data or using a different browser/device won't have your invoices. Some browsers (for example Safari) can also clear site data after about a week without a visit. Export a backup regularly.</p>
       </div>
       <div id="import-errors" class="form-errors" role="alert" hidden></div>
       <div class="data-actions">

@@ -123,29 +123,59 @@ export function parseAmountToCents(input) {
     return cents > 0 && cents <= MAX_AMOUNT_CENTS ? cents : null;
   }
   if (typeof input !== "string") return null;
-  let s = input.trim().replace(/[$,\s]/g, "").replace(/^[$£€₹₩]/, "");
+  let s = input.trim().replace(/\s+/g, "").replace(/^[$£€₹₩]/, "");
   if (!s) return null;
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
-  const [whole, frac = ""] = s.split(".");
-  const cents = Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+  let whole = "";
+  let frac = "";
+  if (s.includes(",")) {
+    if (s.includes(".")) {
+      // Both separators: accept US "1,234.56" or European "1.234,56" grouping only.
+      if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(s)) {
+        [whole, frac] = s.replace(/,/g, "").split(".");
+      } else if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)) {
+        [whole, frac] = s.replace(/\./g, "").split(",");
+      } else {
+        return null;
+      }
+    } else if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+      // Valid thousands grouping: 1,250 / 12,345,678
+      whole = s.replace(/,/g, "");
+      frac = "";
+    } else if (/^\d+,\d{1,2}$/.test(s)) {
+      // Decimal comma (e.g. 1250,50): only when not a valid thousands group above.
+      [whole, frac] = s.split(",");
+    } else {
+      return null;
+    }
+  } else {
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    [whole, frac = ""] = s.split(".");
+  }
+  if (whole.length > 10 || frac.length > 2) return null;
+  const wholeNum = Number(whole);
+  if (!Number.isSafeInteger(wholeNum)) return null;
+  const cents = wholeNum * 100 + Number((frac + "00").slice(0, 2));
   if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_AMOUNT_CENTS) return null;
   return cents;
 }
 
+const ZERO_DECIMAL_CURRENCIES = new Set(["KRW"]);
+
 export function formatMoney(cents, currency = "USD") {
   if (!Number.isFinite(cents)) return "";
+  const digits = ZERO_DECIMAL_CURRENCIES.has(currency) ? 0 : 2;
   try {
     return new Intl.NumberFormat("en-US", {
-      style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
+      style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits,
     }).format(cents / 100);
   } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`;
+    return `${(cents / 100).toFixed(digits)} ${currency}`;
   }
 }
 
-export function formatPlainAmount(cents) {
+export function formatPlainAmount(cents, currency = "USD") {
   if (!Number.isFinite(cents)) return "";
-  return (cents / 100).toFixed(2);
+  return (cents / 100).toFixed(ZERO_DECIMAL_CURRENCIES.has(currency) ? 0 : 2);
 }
 
 // ---------------------------------------------------------------- validation
@@ -492,19 +522,42 @@ export function stepDate(invoice, step) {
   return addDays(invoice.dueDate, th);
 }
 
-export function nextFollowUp(invoice, today = todayYMD()) {
-  if (invoice.paidAt) return null;
+// Unsent steps from the currently suggested step forward. Steps whose nominal
+// date has already passed are due TODAY (never silently skipped as "nothing
+// scheduled" while an overdue invoice still needs action).
+export function plannedFollowUps(invoice, today = todayYMD()) {
+  if (invoice.paidAt) return [];
   const sent = new Set((invoice.remindersSent || []).map((r) => r.step));
-  const candidates = STEP_DEFINITIONS
-    .map((def) => ({ step: def.step, label: def.label, date: stepDate(invoice, def.step) }))
-    .filter((c) => !sent.has(c.step) && c.date && ymdToDayNumber(c.date) >= ymdToDayNumber(today));
-  candidates.sort((a, b) => a.date.localeCompare(b.date) || a.step - b.step);
-  return candidates[0] || null;
+  const rec = recommendedStep(invoice, today);
+  const minStep = rec ? rec.step : 1;
+  const todayNum = ymdToDayNumber(today);
+  const out = [];
+  for (const def of STEP_DEFINITIONS) {
+    if (def.step < minStep || sent.has(def.step)) continue;
+    const scheduledDate = stepDate(invoice, def.step);
+    if (!scheduledDate) continue;
+    const dueToday = ymdToDayNumber(scheduledDate) <= todayNum;
+    out.push({
+      step: def.step,
+      label: def.label,
+      scheduledDate,
+      date: dueToday ? today : scheduledDate,
+      dueToday,
+    });
+  }
+  out.sort((a, b) => a.date.localeCompare(b.date) || a.step - b.step);
+  return out;
+}
+
+export function nextFollowUp(invoice, today = todayYMD()) {
+  const list = plannedFollowUps(invoice, today);
+  if (!list.length) return null;
+  const { step, label, date, scheduledDate, dueToday } = list[0];
+  return { step, label, date, scheduledDate, dueToday };
 }
 
 function greetingName(client) {
-  const first = String(client || "").trim().split(/\s+/)[0] || "there";
-  return first;
+  return cleanText(client || "") || "there";
 }
 
 function signOff(senderName) {
@@ -704,7 +757,7 @@ export function toCSV(invoices, today = todayYMD()) {
     const reminders = (inv.remindersSent || []).map((r) => r.step).join(" ");
     rows.push([
       inv.client, inv.job, inv.invoiceDate, inv.dueDate, st.label, days,
-      formatPlainAmount(inv.amountCents), inv.currency, inv.paidAt || "", reminders,
+      formatPlainAmount(inv.amountCents, inv.currency), inv.currency, inv.paidAt || "", reminders,
     ].map(csvTextCell).join(","));
   }
   return "\uFEFF" + rows.join("\r\n") + "\r\n";
@@ -742,22 +795,23 @@ export function buildICS(invoices, { today = todayYMD(), generatedAt = new Date(
   const events = [];
   for (const inv of invoices) {
     if (inv.paidAt) continue;
-    const sent = new Set((inv.remindersSent || []).map((r) => r.step));
-    for (const def of STEP_DEFINITIONS) {
-      if (sent.has(def.step)) continue;
-      const date = stepDate(inv, def.step);
-      if (!date) continue;
-      if (ymdToDayNumber(date) < ymdToDayNumber(today)) continue;
+    for (const plan of plannedFollowUps(inv, today)) {
+      const def = STEP_DEFINITIONS.find((d) => d.step === plan.step);
+      if (!def) continue;
       const summary = `Chase ${inv.client}: ${formatMoney(inv.amountCents, inv.currency)} (${def.label})`;
+      const dueLine = plan.dueToday
+        ? `Scheduled ${formatDateLong(plan.scheduledDate)} — overdue, do it today`
+        : `Scheduled ${formatDateLong(plan.scheduledDate)}`;
       const desc = [
-        `Step ${def.step} of 4 — ${def.label} (${def.timing}).`,
+        `Step ${def.step} of ${STEP_DEFINITIONS.length} — ${def.label} (${def.timing}).`,
         `Client: ${inv.client}`,
         inv.job ? `Job: ${inv.job}` : null,
         `Amount: ${formatMoney(inv.amountCents, inv.currency)} · due ${formatDateLong(inv.dueDate)}`,
+        dueLine,
         "Open DueBadger to copy the message. Nothing is sent automatically.",
       ].filter(Boolean).join("\n");
       const safeId = String(inv.id).replace(/[^A-Za-z0-9._-]/g, "-");
-      events.push({ date, summary, desc, uid: `${safeId}-step-${def.step}@duebadger.local`, step: def.step });
+      events.push({ date: plan.date, summary, desc, uid: `${safeId}-step-${def.step}@duebadger.local`, step: def.step });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date) || a.summary.localeCompare(b.summary));

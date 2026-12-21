@@ -23,6 +23,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html { scroll-behavior: smooth; }
 
@@ -538,6 +539,10 @@ dialog.dialog-wide { width: min(760px, calc(100vw - 28px)); }
 dialog.dialog-sm { width: min(440px, calc(100vw - 28px)); }
 dialog::backdrop { background: rgba(24, 21, 16, 0.58); backdrop-filter: blur(2px); }
 dialog[open] { display: flex; flex-direction: column; animation: dialog-in 0.16s ease-out; }
+dialog.dialog { max-height: min(92vh, 920px); max-height: min(92dvh, 920px); }
+/* The form is the flex child of #invoice-dialog; without this min-height:0 chain
+   the dialog body cannot scroll and Save/Cancel get clipped on short screens. */
+#invoice-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
 @keyframes dialog-in {
   from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -798,6 +803,8 @@ dialog[open] { display: flex; flex-direction: column; animation: dialog-in 0.16s
   text-align: center;
 }
 .toast[hidden] { display: none; }
+.toast.is-sticky { cursor: pointer; background: #7a1f0f; border-radius: 16px; }
+.toast.is-sticky::after { content: " · tap to dismiss"; opacity: 0.8; font-weight: 500; }
 
 /* footer */
 .footer {
@@ -857,6 +864,11 @@ dialog[open] { display: flex; flex-direction: column; animation: dialog-in 0.16s
 
 @media (max-width: 360px) {
   .brand-text { display: none; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .btn-sm, .copy-btn, .chip-btn, .filter { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

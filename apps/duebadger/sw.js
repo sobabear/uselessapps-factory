@@ -1,5 +1,5 @@
 // DueBadger offline shell. Bump CACHE when shipping a new version.
-const CACHE = "duebadger-v0.1.0";
+const CACHE = "duebadger-v0.1.1";
 const ASSETS = [
   "./",
   "./index.html",
@@ -21,7 +21,8 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      // Only clean this app's caches: sobabear.github.io is shared by other apps/sites.
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("duebadger-") && key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });

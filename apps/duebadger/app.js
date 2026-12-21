@@ -1,7 +1,7 @@
 import * as core from "./lib/core.mjs";
 
 const STORAGE_KEY = "duebadger.state.v1";
-const APP_VERSION = "0.1.0";
+const APP_VERSION = "0.1.1";
 
 // ---------------------------------------------------------------- dom refs
 const $ = (id) => document.getElementById(id);
@@ -33,6 +33,7 @@ const els = {
 const ui = { filter: "all", editingId: null, chaseId: null, chaseStep: null };
 let state = core.defaultState();
 let lastToday = core.todayYMD(new Date());
+let saveFailedPending = false;
 
 // ---------------------------------------------------------------- storage
 function readRaw() {
@@ -44,8 +45,35 @@ function persist() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch {
-    showToast("Couldn't save to this browser — export a backup before closing.");
     return false;
+  }
+}
+
+function refreshStateFromStorage() {
+  // While an unsaved in-memory change is pending after a failed write, do not
+  // replace it with older storage; the user needs a chance to export/copy it.
+  if (saveFailedPending) return false;
+  let raw;
+  try { raw = localStorage.getItem(STORAGE_KEY); } catch { return false; }
+  if (raw === null) {
+    if (state.invoices.length) state = core.defaultState();
+    return true;
+  }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { return false; }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.invoices)) return false;
+  const res = core.loadState(raw);
+  if (res.dropped) els.recoveryBanner.hidden = false;
+  state = res.state;
+  return true;
+}
+
+function notifySave(saved, okMessage) {
+  saveFailedPending = !saved;
+  if (saved) {
+    if (okMessage) showToast(okMessage);
+  } else {
+    showToast("Couldn't save to this browser — export a backup before closing.", { sticky: true });
   }
 }
 
@@ -63,11 +91,27 @@ function esc(value) {
 }
 
 let toastTimer = null;
-function showToast(message) {
+const DEFAULT_TOAST_MS = 2400;
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  els.toast.hidden = true;
+  els.toast.classList.remove("is-sticky");
+  els.toast.onclick = null;
+}
+
+function showToast(message, options = {}) {
+  const sticky = Boolean(options.sticky);
+  const openDialogs = document.querySelectorAll("dialog[open]");
+  const host = openDialogs.length ? openDialogs[openDialogs.length - 1] : document.body;
+  if (els.toast.parentElement !== host) host.appendChild(els.toast);
   els.toast.textContent = message;
   els.toast.hidden = false;
+  els.toast.classList.toggle("is-sticky", sticky);
+  els.toast.setAttribute("role", sticky ? "alert" : "status");
+  els.toast.onclick = sticky ? hideToast : null;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2400);
+  if (!sticky) toastTimer = setTimeout(() => { els.toast.hidden = true; }, DEFAULT_TOAST_MS);
 }
 
 function download(filename, text, mime) {
@@ -170,7 +214,22 @@ function nextFollowUpForAll(today) {
     if (inv.paidAt) continue;
     const nf = core.nextFollowUp(inv, today);
     if (!nf) continue;
-    if (!best || nf.date < best.date) best = { ...nf, invoice: inv };
+    const age = core.daysOverdueFor(inv, today) || 0;
+    const cand = { ...nf, invoice: inv, age };
+    if (!best) { best = cand; continue; }
+    if (cand.date !== best.date) {
+      if (cand.date < best.date) best = cand;
+      continue;
+    }
+    if (cand.dueToday !== best.dueToday) {
+      if (cand.dueToday) best = cand;
+      continue;
+    }
+    if (cand.age !== best.age) {
+      if (cand.age > best.age) best = cand;
+      continue;
+    }
+    if (cand.step > best.step) best = cand;
   }
   return best;
 }
@@ -208,12 +267,12 @@ function renderSummary(today) {
   const next = nextFollowUpForAll(today);
   const nextEl = $("sum-next"), nextSub = $("sum-next-sub");
   if (next) {
-    nextEl.textContent = `${core.formatDateShort(next.date)} · ${next.invoice.client}`;
+    nextEl.textContent = `${next.dueToday ? "Today" : core.formatDateShort(next.date)} · ${next.invoice.client}`;
     nextSub.textContent = `Step ${next.step} · ${next.label} — ${core.formatMoney(next.invoice.amountCents, next.invoice.currency)}`;
   } else {
     nextEl.textContent = "Nothing scheduled";
     nextSub.textContent = sum.counts.unpaid
-      ? "All upcoming steps are marked sent or none are left."
+      ? "Nothing left to schedule."
       : "Add an invoice to plan your first nudge.";
   }
 }
@@ -421,6 +480,7 @@ els.invoiceDialog.addEventListener("close", () => {
 els.invoiceForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const today = core.todayYMD(new Date());
+  refreshStateFromStorage();
   const existing = ui.editingId ? state.invoices.find((i) => i.id === ui.editingId) : null;
   const raw = {
     client: els.f.client.value,
@@ -435,7 +495,8 @@ els.invoiceForm.addEventListener("submit", (event) => {
   if (existing) {
     raw.remindersSent = existing.remindersSent;
     raw.paidAt = existing.paidAt;
-    raw.sample = existing.sample;
+    // Editing a sample makes it the user's own invoice, so "Remove samples" keeps it.
+    raw.sample = false;
     raw.createdAt = existing.createdAt;
   }
   const res = core.validateInvoiceInput(raw, { today, existingId: ui.editingId });
@@ -452,7 +513,7 @@ els.invoiceForm.addEventListener("submit", (event) => {
   const saved = persist();
   els.invoiceDialog.close();
   render();
-  if (saved) showToast(existing ? "Invoice updated" : "Invoice added");
+  notifySave(saved, existing ? "Invoice updated" : "Invoice added");
 });
 
 for (const btn of document.querySelectorAll("[data-net]")) {
@@ -480,7 +541,15 @@ function currentChaseInvoice() {
 }
 
 function updateInvoice(id, updater) {
-  state.invoices = state.invoices.map((i) => (i.id === id ? updater(i) : i));
+  refreshStateFromStorage();
+  let found = false;
+  state.invoices = state.invoices.map((i) => {
+    if (i.id !== id) return i;
+    found = true;
+    return updater(i);
+  });
+  if (!found) return { found: false, saved: false };
+  return { found: true, saved: persist() };
 }
 
 function openChase(id) {
@@ -517,8 +586,8 @@ function renderChase() {
     const recMsg = messages[rec.step - 1];
     const duePart = age > 0 ? `${plural(age, "day")} overdue` : "due today";
     if (recMsg.sent) {
-      const next = messages.find((m) => !m.sent && m.step >= rec.step) || messages.find((m) => !m.sent);
-      callout = `Step ${rec.step} · ${rec.label} is marked sent (${core.formatDateLong(recMsg.sentDate)}).${next ? ` Next up: Step ${next.step} · ${next.label}.` : " All four steps are marked sent."}`;
+      const next = messages.find((m) => !m.sent && m.step >= rec.step);
+      callout = `Step ${rec.step} · ${rec.label} is marked sent (${core.formatDateLong(recMsg.sentDate)}).${next ? ` Next up: Step ${next.step} · ${next.label}.` : " No later steps are left to schedule."}`;
       calm = true;
     } else {
       callout = `Suggested today · Step ${rec.step} of 4 — ${rec.label} (${duePart}).`;
@@ -531,8 +600,17 @@ function renderChase() {
   els.chaseToday.classList.toggle("is-calm", calm);
 
   if (!ui.chaseStep || ui.chaseStep < 1 || ui.chaseStep > 4) {
-    const firstUnsentRec = rec ? (messages[rec.step - 1].sent ? (messages.find((m) => !m.sent) || rec) : rec) : (messages.find((m) => !m.sent) || messages[0]);
-    ui.chaseStep = firstUnsentRec ? firstUnsentRec.step : 1;
+    let initialStep;
+    if (rec && !messages[rec.step - 1].sent) {
+      initialStep = rec.step;
+    } else if (rec) {
+      const after = messages.find((m) => !m.sent && m.step >= rec.step);
+      initialStep = after ? after.step : rec.step;
+    } else {
+      const first = messages.find((m) => !m.sent) || messages[0];
+      initialStep = first ? first.step : 1;
+    }
+    ui.chaseStep = initialStep;
   }
   const active = Number(ui.chaseStep);
 
@@ -639,11 +717,14 @@ els.chaseMarkBtn.addEventListener("click", () => {
   const step = Number(ui.chaseStep);
   const messages = core.getChaseMessages(invoice, { today });
   const msg = messages[step - 1];
-  updateInvoice(invoice.id, (inv) => (msg.sent ? core.undoStepSent(inv, step) : core.markStepSent(inv, step, today)));
-  const saved = persist();
+  const res = updateInvoice(invoice.id, (inv) => (msg.sent ? core.undoStepSent(inv, step) : core.markStepSent(inv, step, today)));
   render();
-  renderChase();
-  if (saved) showToast(msg.sent ? `Step ${step} marked not sent` : `Step ${step} marked sent — nice work`);
+  if (els.chaseDialog.open) renderChase();
+  if (!res.found) {
+    showToast("That invoice was changed in another tab — refreshed.");
+    return;
+  }
+  notifySave(res.saved, msg.sent ? `Step ${step} marked not sent` : `Step ${step} marked sent — nice work`);
 });
 
 els.chaseIcsBtn.addEventListener("click", () => {
@@ -657,7 +738,7 @@ function downloadFollowUps(invoices, filename) {
   const ics = core.buildICS(invoices, { today, generatedAt: new Date().toISOString() });
   const count = (ics.match(/BEGIN:VEVENT/g) || []).length;
   if (!count) {
-    showToast("No future unsent steps to add to your calendar.");
+    showToast("No unsent steps left to add to your calendar.");
     return;
   }
   download(filename, ics, "text/calendar;charset=utf-8");
@@ -699,9 +780,22 @@ $("data-export-ics").addEventListener("click", () => {
 });
 
 $("data-print").addEventListener("click", () => {
-  els.printDate.textContent = `Prepared ${core.formatDateLong(core.todayYMD(new Date()))} · ${plural(state.invoices.length, "invoice")} on file · local-only records`;
+  const today = core.todayYMD(new Date());
+  const sum = core.summarize(state.invoices, today);
+  const outText = sum.currencies.filter((c) => c.outstandingCents > 0)
+    .map((c) => `${core.formatMoney(c.outstandingCents, c.currency)} outstanding`).join(" · ") || "nothing outstanding";
+  const overdueText = sum.currencies.filter((c) => c.overdueCents > 0)
+    .map((c) => `${core.formatMoney(c.overdueCents, c.currency)} overdue`).join(" · ") || "nothing overdue";
+  els.printDate.textContent = `Prepared ${core.formatDateLong(today)} · ${plural(state.invoices.length, "invoice")} on file · ${outText} · ${overdueText} · local-only records`;
+  const prevFilter = ui.filter;
+  ui.filter = "all";
+  render();
   els.dataDialog.close();
-  setTimeout(() => window.print(), 100);
+  setTimeout(() => {
+    window.print();
+    ui.filter = prevFilter;
+    render();
+  }, 100);
 });
 
 $("data-import-json").addEventListener("click", () => {
@@ -741,7 +835,7 @@ els.importFile.addEventListener("change", async () => {
   const saved = persist();
   render();
   els.dataDialog.close();
-  if (saved) showToast(`Imported ${plural(res.count, "invoice")}`);
+  notifySave(saved, `Imported ${plural(res.count, "invoice")}`);
 });
 
 async function removeSamples() {
@@ -754,11 +848,12 @@ async function removeSamples() {
     danger: false,
   });
   if (!ok) return;
+  refreshStateFromStorage();
   state.invoices = state.invoices.filter((i) => !i.sample);
   const saved = persist();
   render();
   openDataDialogRefresh();
-  if (saved) showToast("Sample invoices removed");
+  notifySave(saved, "Sample invoices removed");
 }
 
 function openDataDialogRefresh() {
@@ -787,7 +882,7 @@ $("data-reset").addEventListener("click", async () => {
   ui.filter = "all";
   render();
   els.dataDialog.close();
-  if (saved) showToast("All local data cleared");
+  notifySave(saved, "All local data cleared");
 });
 
 // ---------------------------------------------------------------- global actions
@@ -815,32 +910,38 @@ document.addEventListener("click", async (event) => {
   if (action === "add") { openInvoiceDialog(); return; }
   if (action === "samples") {
     const samples = core.makeSampleInvoices(today);
+    refreshStateFromStorage();
     state.invoices = [...state.invoices.filter((i) => !i.sample), ...samples];
     const saved = persist();
     ui.filter = "all";
     render();
-    if (saved) showToast("Sample invoices added");
+    notifySave(saved, "Sample invoices added");
     return;
   }
   if (action === "show-all") { ui.filter = "all"; render(); return; }
   if (!id) return;
+  refreshStateFromStorage();
   const invoice = state.invoices.find((i) => i.id === id);
-  if (!invoice) return;
+  if (!invoice) {
+    render();
+    showToast("That invoice was changed in another tab — refreshed.");
+    return;
+  }
 
   if (action === "chase") { openChase(id); return; }
   if (action === "edit") { openInvoiceDialog(invoice); return; }
   if (action === "paid") {
-    updateInvoice(id, (inv) => ({ ...inv, paidAt: today, updatedAt: new Date().toISOString() }));
-    const saved = persist();
+    const res = updateInvoice(id, (inv) => ({ ...inv, paidAt: today, updatedAt: new Date().toISOString() }));
     render();
-    if (saved) showToast(`${invoice.client} marked paid`);
+    if (!res.found) showToast("That invoice was changed in another tab — refreshed.");
+    else notifySave(res.saved, `${invoice.client} marked paid`);
     return;
   }
   if (action === "unpaid") {
-    updateInvoice(id, (inv) => ({ ...inv, paidAt: null, updatedAt: new Date().toISOString() }));
-    const saved = persist();
+    const res = updateInvoice(id, (inv) => ({ ...inv, paidAt: null, updatedAt: new Date().toISOString() }));
     render();
-    if (saved) showToast(`${invoice.client} moved back to unpaid`);
+    if (!res.found) showToast("That invoice was changed in another tab — refreshed.");
+    else notifySave(res.saved, `${invoice.client} moved back to unpaid`);
     return;
   }
   if (action === "delete") {
@@ -851,10 +952,11 @@ document.addEventListener("click", async (event) => {
       danger: true,
     });
     if (!ok) return;
+    refreshStateFromStorage();
     state.invoices = state.invoices.filter((i) => i.id !== id);
     const saved = persist();
     render();
-    if (saved) showToast("Invoice deleted");
+    notifySave(saved, "Invoice deleted");
   }
 });
 
@@ -888,6 +990,16 @@ setInterval(() => {
 populateCurrencies();
 load();
 render();
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== STORAGE_KEY || saveFailedPending) return;
+  const loaded = core.loadState(event.newValue);
+  state = loaded.state;
+  if (loaded.dropped) els.recoveryBanner.hidden = false;
+  render();
+  if (els.chaseDialog.open) renderChase();
+  openDataDialogRefresh();
+});
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
