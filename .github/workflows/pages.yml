@@ -2,9 +2,6 @@ name: Deploy static site to Pages
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'analytics/**'
-      - 'scripts/**'
   workflow_dispatch:
 permissions:
   contents: read
