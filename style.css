@@ -8,4 +8,10 @@ h1{margin:2px 0 6px;font-size:clamp(28px,5vw,44px);line-height:1.1;letter-spacin
 .card{display:flex;flex-direction:column;gap:6px;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--card);text-decoration:none;transition:transform .15s ease,box-shadow .15s ease}
 .card:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.08)}.tag{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}
 .card h2{margin:0;font-size:20px}.card p{margin:0;color:var(--muted);flex:1}.open{color:var(--accent);font-weight:600;font-size:14px}
-.empty{padding:28px;border:1px dashed var(--line);border-radius:16px;color:var(--muted)}footer{max-width:920px;margin:0 auto;padding:0 22px 40px;color:var(--muted);font-size:14px}
+.empty{padding:28px;border:1px dashed var(--line);border-radius:16px;color:var(--muted)}
+.guides{max-width:920px;margin:0 auto;padding:4px 22px 26px;color:var(--fg)}
+.guides h2{margin:0 0 10px;font-size:18px}
+.guides ul{margin:0;padding:16px 20px;border:1px solid var(--line);border-radius:16px;background:var(--card);list-style:none;display:grid;gap:8px}
+.guides li{color:var(--muted);font-size:14px;line-height:1.5}
+.guides a{color:var(--accent);text-decoration:none}.guides a:hover{text-decoration:underline}.guides strong{color:var(--fg)}
+footer{max-width:920px;margin:0 auto;padding:0 22px 40px;color:var(--muted);font-size:14px}
