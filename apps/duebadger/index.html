@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f5f0e6">
+  <title>DueBadger — The friendly chaser for unpaid invoices</title>
+  <meta name="description" content="Track who owes you, how late, and exactly what to say next. DueBadger is a free, offline, no-account late-invoice tracker and reminder kit for solo trades.">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./" aria-label="DueBadger home">
+        <img src="./icon.svg" width="40" height="40" alt="">
+        <span class="brand-text">
+          <span class="brand-name">DueBadger</span>
+          <span class="brand-tag">The friendly chaser for unpaid invoices</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-ghost" id="open-data" aria-haspopup="dialog"><span class="lbl-full">Backup &amp; data</span><span class="lbl-short">Data</span></button>
+        <button type="button" class="btn btn-primary" id="add-invoice-top" aria-haspopup="dialog">
+          <span aria-hidden="true">+</span><span class="lbl-full">Add invoice</span><span class="lbl-short">Invoice</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <h1 class="sr-only">DueBadger — track unpaid invoices and copy your next reminder</h1>
+
+    <div id="recovery-banner" class="banner" role="status" hidden>
+      <span>Some saved data couldn't be read. We kept the invoices that were valid — import a backup if anything is missing.</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="dismiss-recovery">Dismiss</button>
+    </div>
+
+    <div id="sample-banner" class="banner banner-sample" hidden>
+      <span>You're looking at sample invoices. Add your own whenever you're ready.</span>
+      <button type="button" class="btn btn-secondary btn-sm" id="remove-samples-banner">Remove samples</button>
+    </div>
+
+    <section class="summary" aria-label="Summary">
+      <article class="sum-card sum-outstanding">
+        <h2 class="sum-label">Outstanding</h2>
+        <p class="sum-value" id="sum-outstanding">$0.00</p>
+        <p class="sum-alt" id="sum-outstanding-alt" hidden></p>
+        <p class="sum-sub" id="sum-outstanding-sub">No unpaid invoices</p>
+      </article>
+      <article class="sum-card sum-overdue">
+        <h2 class="sum-label">Overdue</h2>
+        <p class="sum-value" id="sum-overdue">$0.00</p>
+        <p class="sum-alt" id="sum-overdue-alt" hidden></p>
+        <p class="sum-sub" id="sum-overdue-sub">Nothing overdue</p>
+      </article>
+      <article class="sum-card sum-next">
+        <h2 class="sum-label">Next follow-up</h2>
+        <p class="sum-value sum-value-sm" id="sum-next">Nothing scheduled</p>
+        <p class="sum-sub" id="sum-next-sub">Add an invoice to plan your first nudge.</p>
+      </article>
+    </section>
+
+    <section class="workspace" aria-labelledby="invoices-title">
+      <div class="workspace-head">
+        <h2 id="invoices-title" class="section-title">Invoices</h2>
+        <div class="filters" role="group" aria-label="Filter invoices">
+          <button type="button" class="filter is-active" data-filter="all" aria-pressed="true">All <span class="count" data-count="all">0</span></button>
+          <button type="button" class="filter" data-filter="overdue" aria-pressed="false">Overdue <span class="count" data-count="overdue">0</span></button>
+          <button type="button" class="filter" data-filter="due_soon" aria-pressed="false">Due soon <span class="count" data-count="due_soon">0</span></button>
+          <button type="button" class="filter" data-filter="paid" aria-pressed="false">Paid <span class="count" data-count="paid">0</span></button>
+        </div>
+      </div>
+      <div id="invoice-list" class="invoice-list" aria-live="polite"></div>
+      <noscript>
+        <p class="noscript">DueBadger needs JavaScript to run. It works fully offline once loaded — nothing is sent to a server.</p>
+      </noscript>
+    </section>
+
+    <section id="print-header" class="print-only" aria-hidden="true">
+      <h1>DueBadger — invoice summary</h1>
+      <p id="print-date"></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <p><strong>Private by design.</strong> Everything you enter stays in this browser. No account, no cloud, no trackers.</p>
+      <p class="footer-fine">DueBadger drafts reminders you copy or open yourself — it never sends messages automatically and doesn't give legal or financial advice. Browsers can clear site data: export a backup now and then. <span class="version">v0.1.0</span></p>
+    </div>
+  </footer>
+
+  <!-- Add / edit invoice -->
+  <dialog id="invoice-dialog" class="dialog" aria-labelledby="invoice-dialog-title">
+    <form id="invoice-form" novalidate>
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Invoice</p>
+          <h2 id="invoice-dialog-title">Add invoice</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div id="form-errors" class="form-errors" role="alert" hidden></div>
+
+        <div class="field">
+          <label for="f-client">Client <span class="req" aria-hidden="true">*</span></label>
+          <input id="f-client" name="client" type="text" maxlength="80" autocomplete="off" required aria-describedby="err-client">
+          <p class="field-error" id="err-client" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="f-job">Job / work <span class="optional">optional</span></label>
+          <input id="f-job" name="job" type="text" maxlength="120" autocomplete="off" placeholder="e.g. Panel upgrade — 42 Oak St" aria-describedby="err-job">
+          <p class="field-error" id="err-job" hidden></p>
+        </div>
+
+        <div class="field-row">
+          <div class="field field-amount">
+            <label for="f-amount">Amount <span class="req" aria-hidden="true">*</span></label>
+            <input id="f-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="1250.00" required aria-describedby="err-amount">
+            <p class="field-error" id="err-amount" hidden></p>
+          </div>
+          <div class="field field-currency">
+            <label for="f-currency">Currency</label>
+            <select id="f-currency" name="currency" aria-describedby="err-currency"></select>
+            <p class="field-error" id="err-currency" hidden></p>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="f-invoice-date">Invoice date <span class="req" aria-hidden="true">*</span></label>
+            <input id="f-invoice-date" name="invoiceDate" type="date" required aria-describedby="err-invoiceDate">
+            <p class="field-error" id="err-invoiceDate" hidden></p>
+          </div>
+          <div class="field">
+            <label for="f-due-date">Due date <span class="req" aria-hidden="true">*</span></label>
+            <input id="f-due-date" name="dueDate" type="date" required aria-describedby="err-dueDate">
+            <p class="field-error" id="err-dueDate" hidden></p>
+          </div>
+        </div>
+
+        <div class="quick-row" role="group" aria-label="Due date shortcuts">
+          <span class="quick-label">Quick terms</span>
+          <button type="button" class="chip-btn" data-net="0">Due on receipt</button>
+          <button type="button" class="chip-btn" data-net="7">Net 7</button>
+          <button type="button" class="chip-btn" data-net="14">Net 14</button>
+          <button type="button" class="chip-btn" data-net="30">Net 30</button>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="f-email">Email <span class="optional">optional</span></label>
+            <input id="f-email" name="email" type="email" autocomplete="off" placeholder="billing@client.com" aria-describedby="err-email">
+            <p class="field-error" id="err-email" hidden></p>
+          </div>
+          <div class="field">
+            <label for="f-phone">Phone <span class="optional">optional</span></label>
+            <input id="f-phone" name="phone" type="tel" autocomplete="off" placeholder="+1 555 010 0142" aria-describedby="err-phone">
+            <p class="field-error" id="err-phone" hidden></p>
+          </div>
+        </div>
+
+        <p class="form-note">Saved only in this browser. Email and phone are used only to open your own mail or text app.</p>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close-dialog>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="invoice-save-btn">Save invoice</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Chase kit -->
+  <dialog id="chase-dialog" class="dialog dialog-wide" aria-labelledby="chase-title">
+    <div class="dialog-head">
+      <div class="chase-head-main">
+        <p class="eyebrow">Chase kit</p>
+        <h2 id="chase-title">Client</h2>
+        <p class="chase-sub" id="chase-sub"></p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close chase kit">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="chase-today" id="chase-today"></p>
+      <div class="step-tabs" id="chase-steps" role="group" aria-label="Reminder steps"></div>
+      <div id="chase-panel" class="chase-panel"></div>
+      <div class="chase-foot">
+        <button type="button" class="btn btn-secondary btn-sm" id="chase-mark-btn">Mark step sent</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="chase-ics-btn">Add follow-ups to calendar (.ics)</button>
+      </div>
+      <p class="chase-note">Nothing is sent automatically. Copy a message, open it in your mail or text app, or use the call script — you stay in control. Templates are general reminders, not legal advice.</p>
+    </div>
+  </dialog>
+
+  <!-- Backup & data -->
+  <dialog id="data-dialog" class="dialog" aria-labelledby="data-title">
+    <div class="dialog-head">
+      <div>
+        <p class="eyebrow">Your data</p>
+        <h2 id="data-title">Backup &amp; data</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close backup and data">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="privacy-card">
+        <h3>Lives only in this browser</h3>
+        <p>No account, no cloud, no trackers. That also means clearing site data or using a different browser/device won't have your invoices. Export a backup regularly.</p>
+      </div>
+      <div id="import-errors" class="form-errors" role="alert" hidden></div>
+      <div class="data-actions">
+        <button type="button" class="btn btn-primary" id="data-export-json">Export backup (.json)</button>
+        <button type="button" class="btn btn-secondary" id="data-import-json">Import backup…</button>
+        <button type="button" class="btn btn-secondary" id="data-export-csv">Export aging report (.csv)</button>
+        <button type="button" class="btn btn-secondary" id="data-export-ics">Download follow-up calendar (.ics)</button>
+        <button type="button" class="btn btn-secondary" id="data-print">Print summary</button>
+      </div>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+      <div class="data-danger">
+        <button type="button" class="btn btn-ghost btn-sm" id="data-remove-samples" hidden>Remove sample invoices</button>
+        <button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="data-reset">Reset all data</button>
+      </div>
+      <p class="form-note">Imports are validated before anything changes. CSV opens in spreadsheets; .ics files open in Apple Calendar, Google Calendar, Outlook and others.</p>
+    </div>
+  </dialog>
+
+  <!-- Confirm -->
+  <dialog id="confirm-dialog" class="dialog dialog-sm" aria-labelledby="confirm-title">
+    <div class="dialog-head">
+      <h2 id="confirm-title">Are you sure?</h2>
+    </div>
+    <div class="dialog-body">
+      <p id="confirm-body"></p>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirm-ok">Confirm</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

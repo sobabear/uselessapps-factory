@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="DueBadger">
+  <rect width="128" height="128" rx="28" fill="#b3541e"/>
+  <path d="M64 18 L104 91 Q109 106 93 106 H35 Q19 106 24 91 Z" fill="#fbf7ee"/>
+  <path d="M45 52 L58 52 L53 86 L38 80 Z" fill="#201d18"/>
+  <path d="M83 52 L70 52 L75 86 L90 80 Z" fill="#201d18"/>
+  <ellipse cx="64" cy="93" rx="9" ry="7.5" fill="#201d18"/>
+</svg>
